@@ -1,6 +1,6 @@
 import {
   detectChordFromChroma,
-  detectKeyFromChromagram,
+  detectKeyFromChordsAndChroma,
   estimateBpmFromOnsets,
   estimateMeterFromOnsets,
   smoothChordSequence,
@@ -9,8 +9,8 @@ import { FftProcessor } from './FftProcessor.js';
 
 /**
  * Lightweight zero-AI client-side DSP analyzer.
- * Decimates audio to ~11025 Hz, uses 2048-point FFT @ 4 fps for chromagram/chords
- * and fast time-domain energy flux @ 16 fps for BPM/meter estimation (~150-300ms per full song).
+ * Anti-aliased decimation to ~11025 Hz, Constant-Q weighted 2048-point FFT @ 4 fps,
+ * and RMS energy flux @ 16 fps for BPM/meter + combined chord/chromagram key inference.
  */
 export class BrowserAudioAnalyzer {
   constructor() {
@@ -50,14 +50,14 @@ export class BrowserAudioAnalyzer {
     const bpm = estimateBpmFromOnsets(onsets, actualOnsetRate);
     const meter = estimateMeterFromOnsets(onsets, bpm, actualOnsetRate);
 
-    // 2. Chromagram & chord detection @ 4 fps (250ms hop)
+    // 2. Chromagram & chord detection @ 4 fps (250ms hop) in [65 Hz, 1600 Hz] with Constant-Q weighting
     const chromaHop = Math.max(1, Math.floor(effRate * 0.25));
     const avgChroma = new Array(12).fill(0);
     const chordFrames = [];
 
     const binFreq = effRate / this.fftSize;
-    const minBin = Math.max(1, Math.floor(55 / binFreq));
-    const maxBin = Math.min((this.fftSize >> 1) - 1, Math.ceil(2200 / binFreq));
+    const minBin = Math.max(1, Math.floor(65 / binFreq));
+    const maxBin = Math.min((this.fftSize >> 1) - 1, Math.ceil(1600 / binFreq));
     const bassMaxBin = Math.min(maxBin, Math.ceil(220 / binFreq));
 
     const frame = new Float32Array(this.fftSize);
@@ -74,15 +74,21 @@ export class BrowserAudioAnalyzer {
         const mag = mags[bin];
         if (mag <= 1e-6) continue;
         const freq = bin * binFreq;
+        const energy = (mag * mag) / freq;
         const midi = Math.round(69 + 12 * Math.log2(freq / 440));
         const pc = ((midi % 12) + 12) % 12;
-        chroma[pc] += mag;
+        chroma[pc] += energy;
         if (bin <= bassMaxBin) {
-          bassChroma[pc] += mag;
+          bassChroma[pc] += energy;
         }
       }
 
-      for (let i = 0; i < 12; i++) avgChroma[i] += chroma[i];
+      const frameEnergy = chroma.reduce((a, b) => a + b, 0);
+      if (frameEnergy > 1e-8) {
+        for (let i = 0; i < 12; i++) {
+          avgChroma[i] += chroma[i] / frameEnergy;
+        }
+      }
 
       const timeSec = pos / effRate;
       const detected = detectChordFromChroma(chroma, bassChroma);
@@ -99,8 +105,8 @@ export class BrowserAudioAnalyzer {
       }
     }
 
-    const keyResult = detectKeyFromChromagram(avgChroma);
     const chords = smoothChordSequence(chordFrames, 2);
+    const keyResult = detectKeyFromChordsAndChroma(chords, avgChroma);
 
     return {
       key: keyResult.key,
@@ -118,26 +124,32 @@ export class BrowserAudioAnalyzer {
     const outLen = Math.floor(srcLen / decimation);
     const mono = new Float32Array(outLen);
 
-    if (channels === 1) {
-      const ch0 = audioBuffer.getChannelData(0);
-      for (let i = 0; i < outLen; i++) {
-        mono[i] = ch0[i * decimation];
-      }
-      return mono;
-    }
-
     const chData = [];
     for (let c = 0; c < channels; c++) {
       chData.push(audioBuffer.getChannelData(c));
     }
 
-    for (let i = 0; i < outLen; i++) {
-      const srcIdx = i * decimation;
-      let sum = 0;
-      for (let c = 0; c < channels; c++) {
-        sum += chData[c][srcIdx];
+    if (decimation === 1) {
+      for (let i = 0; i < outLen; i++) {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) sum += chData[c][i];
+        mono[i] = sum / channels;
       }
-      mono[i] = sum / channels;
+      return mono;
+    }
+
+    // Boxcar block averaging acts as a fast anti-aliasing low-pass filter before downsampling
+    const norm = 1 / (decimation * channels);
+    for (let i = 0; i < outLen; i++) {
+      const start = i * decimation;
+      let sum = 0;
+      for (let k = 0; k < decimation; k++) {
+        const idx = start + k;
+        for (let c = 0; c < channels; c++) {
+          sum += chData[c][idx];
+        }
+      }
+      mono[i] = sum * norm;
     }
     return mono;
   }

@@ -3,6 +3,7 @@ import { ImportTrackUseCase } from './application/use-cases/ImportTrackUseCase.j
 import { PlaybackUseCases } from './application/use-cases/PlaybackUseCases.js';
 import { PlaylistUseCases } from './application/use-cases/PlaylistUseCases.js';
 import { TapTempoUseCase } from './application/use-cases/TapTempoUseCase.js';
+import { detectKeyFromChordsAndChroma } from './domain/services/MusicTheoryService.js';
 import { AudioContextManager } from './infrastructure/audio/AudioContextManager.js';
 import { BrowserAudioAnalyzer } from './infrastructure/audio/BrowserAudioAnalyzer.js';
 import { ClickEngine } from './infrastructure/audio/ClickEngine.js';
@@ -44,6 +45,11 @@ function bootstrap() {
   let rafId = null;
   let lastMeterUpdateMs = 0;
   let lastChordDetectMs = 0;
+  let liveCaptureStartMs = 0;
+  let livePendingChord = null;
+  let livePendingCount = 0;
+  let liveRecordedCount = 0;
+  let liveChromaSum = new Array(12).fill(0);
 
   let statusBarView;
   let modeView;
@@ -75,9 +81,52 @@ function bootstrap() {
     },
   });
 
+  const applyLiveKeyEstimate = () => {
+    if (selectedIndex < 0 || !songs[selectedIndex]) return null;
+    const chords = songs[selectedIndex].chordSheet?.chords || [];
+    const hasChroma = liveChromaSum.some((v) => v > 0);
+    if (chords.length < 2 && !hasChroma) return null;
+
+    const estimated = detectKeyFromChordsAndChroma(chords, liveChromaSum);
+    songs[selectedIndex] = chordSheetUseCases.updateDetectedKey(songs[selectedIndex], estimated);
+    padView.setKeyAndScale(estimated.key, estimated.scale);
+    if (padEngine.isActive()) {
+      padEngine.changePad({
+        key: estimated.key,
+        scale: estimated.scale,
+        padTone: padView.getPadTone(),
+        fadeSeconds: padView.getFadeSeconds(),
+      });
+    }
+    return estimated;
+  };
+
+  const finalizeLiveCaptureSession = () => {
+    if (!liveCaptureStartMs) return;
+    liveCaptureStartMs = 0;
+    livePendingChord = null;
+    livePendingCount = 0;
+    const estimated = applyLiveKeyEstimate();
+    if (selectedIndex >= 0 && songs[selectedIndex] && !chordSheetView.isEditing()) {
+      chordSheetView.render(songs[selectedIndex], false);
+    }
+    if (liveRecordedCount > 0 || estimated) {
+      playlistUseCases.persist(songs);
+      const keyLabel = estimated ? ` · Tom: ${estimated.key}${estimated.scale === 'minor' ? 'm' : ''}` : '';
+      setStatus(`Captura encerrada — ${liveRecordedCount} ${liveRecordedCount === 1 ? 'acorde adicionado' : 'acordes adicionados'}${keyLabel}`);
+    } else {
+      setStatus('Captura ao vivo encerrada');
+    }
+    liveRecordedCount = 0;
+    liveChromaSum = new Array(12).fill(0);
+  };
+
   const stemMixerEngine = new StemMixerEngine({
     audioContextManager,
-    onEnded: () => syncAll(),
+    onEnded: () => {
+      finalizeLiveCaptureSession();
+      syncAll();
+    },
   });
 
   const wakeLock = new ScreenWakeLockAdapter({
@@ -160,7 +209,42 @@ function bootstrap() {
       lastChordDetectMs = nowMs;
       const detected = stemMixerEngine.detectLiveChord();
       if (detected && detected.chord !== 'N.C.') {
+        if (Array.isArray(detected.chroma)) {
+          for (let i = 0; i < 12; i++) {
+            liveChromaSum[i] += detected.chroma[i] || 0;
+          }
+        }
         chordSheetView.showLiveDetectedChord(detected.chord, detected.notes);
+
+        if (detected.chord === livePendingChord) {
+          livePendingCount += 1;
+        } else {
+          livePendingChord = detected.chord;
+          livePendingCount = 1;
+        }
+
+        if (livePendingCount >= 2 && selectedIndex >= 0 && songs[selectedIndex]) {
+          const elapsedSec = Math.max(0, (nowMs - liveCaptureStartMs) / 1000);
+          const res = chordSheetUseCases.appendLiveChord(songs[selectedIndex], {
+            time: elapsedSec,
+            chord: detected.chord,
+            notes: detected.notes,
+          });
+          songs[selectedIndex] = res.song;
+          if (res.changed) {
+            liveRecordedCount += 1;
+            if (liveRecordedCount >= 3) {
+              applyLiveKeyEstimate();
+            }
+            playlistUseCases.persist(songs);
+            if (!chordSheetView.isEditing()) {
+              chordSheetView.render(songs[selectedIndex], false);
+              chordSheetView.updateLiveTime(elapsedSec);
+              chordSheetView.showLiveDetectedChord(detected.chord, detected.notes);
+            }
+            syncAll();
+          }
+        }
       }
     }
 
@@ -607,8 +691,17 @@ function bootstrap() {
           setStatus('Nenhum áudio compartilhado. Marque a opção "Compartilhar áudio da guia" ao selecionar a aba do YouTube.');
           return;
         }
+        liveCaptureStartMs = performance.now();
+        livePendingChord = null;
+        livePendingCount = 0;
+        liveRecordedCount = 0;
+        liveChromaSum = new Array(12).fill(0);
+        if (selectedIndex >= 0 && songs[selectedIndex]) {
+          songs[selectedIndex] = chordSheetUseCases.clearChordsKeepingLyrics(songs[selectedIndex]);
+          chordSheetView.render(songs[selectedIndex], false);
+        }
         stemMixerEngine.startLiveStream(stream);
-        setStatus('Captura da aba ativa — ajuste os faders dos 6 instrumentos em tempo real!');
+        setStatus('Captura ativa — separando 6 instrumentos e registrando acordes na cifra!');
         syncAll();
       } catch (err) {
         if (err?.name !== 'AbortError') {
@@ -618,7 +711,7 @@ function bootstrap() {
     },
     onStopLiveCapture: () => {
       stemMixerEngine.stopLiveStream();
-      setStatus('Captura ao vivo encerrada');
+      finalizeLiveCaptureSession();
       syncAll();
     },
   });
@@ -712,6 +805,7 @@ function bootstrap() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       playbackUseCases.panicStop(getCurrentVolumes());
+      finalizeLiveCaptureSession();
       editorIndex = null;
       syncAll();
     }

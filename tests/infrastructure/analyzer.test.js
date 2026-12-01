@@ -2,19 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserAudioAnalyzer } from '../../src/infrastructure/audio/BrowserAudioAnalyzer.js';
 
-function synthProgressionBuffer() {
+function synthProgressionBuffer(chords) {
   const sampleRate = 22050;
   const durationSec = 8; // 4 chords x 2 seconds each at 120 BPM (4 beats per bar = 2s/bar)
   const length = sampleRate * durationSec;
   const data = new Float32Array(length);
-
-  // Progression: C major (0-2s), G major (2-4s), A minor (4-6s), F major (6-8s)
-  const chords = [
-    [130.81, 261.63, 329.63, 392.00], // C
-    [196.00, 293.66, 392.00, 493.88], // G
-    [110.00, 220.00, 261.63, 329.63], // Am
-    [174.61, 261.63, 349.23, 440.00], // F
-  ];
 
   // Add percussive beat pulses at 120 BPM (every 0.5s), accented on bar downbeats (every 2.0s)
   for (let i = 0; i < length; i++) {
@@ -42,9 +34,14 @@ function synthProgressionBuffer() {
   };
 }
 
-test('BrowserAudioAnalyzer detects key, BPM, meter, and chord progression quickly with zero AI', async () => {
+test('BrowserAudioAnalyzer detects C major key, BPM, meter, and chord progression quickly with zero AI', async () => {
   const analyzer = new BrowserAudioAnalyzer();
-  const buffer = synthProgressionBuffer();
+  const buffer = synthProgressionBuffer([
+    [130.81, 261.63, 329.63, 392.00], // C
+    [196.00, 293.66, 392.00, 493.88], // G
+    [110.00, 220.00, 261.63, 329.63], // Am
+    [174.61, 261.63, 349.23, 440.00], // F
+  ]);
 
   const t0 = performance.now();
   const result = await analyzer.analyze(buffer);
@@ -61,4 +58,24 @@ test('BrowserAudioAnalyzer detects key, BPM, meter, and chord progression quickl
   assert.ok(detectedSymbols.includes('G'), `Expected G in ${detectedSymbols}`);
   assert.ok(detectedSymbols.includes('Am'), `Expected Am in ${detectedSymbols}`);
   assert.ok(detectedSymbols.includes('F'), `Expected F in ${detectedSymbols}`);
+});
+
+test('BrowserAudioAnalyzer detects G major progression (G, C, Em, D) accurately', async () => {
+  const analyzer = new BrowserAudioAnalyzer();
+  const buffer = synthProgressionBuffer([
+    [98.00, 196.00, 246.94, 293.66], // G
+    [130.81, 261.63, 329.63, 392.00], // C
+    [82.41, 164.81, 196.00, 246.94], // Em
+    [146.83, 293.66, 369.99, 440.00], // D
+  ]);
+
+  const result = await analyzer.analyze(buffer);
+  assert.equal(result.key, 'G');
+  assert.equal(result.scale, 'major');
+
+  const detectedSymbols = result.chords.map((c) => c.chord);
+  assert.ok(detectedSymbols.includes('G'), `Expected G in ${detectedSymbols}`);
+  assert.ok(detectedSymbols.includes('C'), `Expected C in ${detectedSymbols}`);
+  assert.ok(detectedSymbols.includes('Em'), `Expected Em in ${detectedSymbols}`);
+  assert.ok(detectedSymbols.includes('D'), `Expected D in ${detectedSymbols}`);
 });

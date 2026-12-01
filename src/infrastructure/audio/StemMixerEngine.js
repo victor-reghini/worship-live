@@ -154,8 +154,8 @@ export class StemMixerEngine {
   }
 
   /**
-   * Computes current chord and notes from the live inputGain spectrum.
-   * @returns {{ chord: string, notes: string[] } | null}
+   * Computes current chord, notes, and normalized 12-bin chroma from the live inputGain spectrum.
+   * @returns {{ chord: string, notes: string[], chroma: number[] } | null}
    */
   detectLiveChord() {
     if (!this.liveStream || !this.chordAnalyser || !this.chordFreqData || !this.audio.isReady()) {
@@ -168,8 +168,8 @@ export class StemMixerEngine {
 
     const chroma = new Array(12).fill(0);
     const bassChroma = new Array(12).fill(0);
-    const minBin = Math.max(1, Math.floor(55 / binHz));
-    const maxBin = Math.min(this.chordFreqData.length - 1, Math.ceil(2200 / binHz));
+    const minBin = Math.max(1, Math.floor(65 / binHz));
+    const maxBin = Math.min(this.chordFreqData.length - 1, Math.ceil(1600 / binHz));
     const bassMaxBin = Math.min(maxBin, Math.ceil(220 / binHz));
 
     for (let bin = minBin; bin <= maxBin; bin++) {
@@ -177,16 +177,19 @@ export class StemMixerEngine {
       if (db < -78) continue;
       const mag = Math.pow(10, db / 20);
       const freq = bin * binHz;
+      const energy = (mag * mag) / freq;
       const midi = Math.round(69 + 12 * Math.log2(freq / 440));
       const pc = ((midi % 12) + 12) % 12;
-      chroma[pc] += mag;
+      chroma[pc] += energy;
       if (bin <= bassMaxBin) {
-        bassChroma[pc] += mag;
+        bassChroma[pc] += energy;
       }
     }
 
+    const total = chroma.reduce((a, b) => a + b, 0);
+    const normChroma = total > 1e-8 ? chroma.map((v) => v / total) : chroma;
     const res = detectChordFromChroma(chroma, bassChroma);
-    return { chord: res.chord, notes: res.notes };
+    return { chord: res.chord, notes: res.notes, chroma: normChroma };
   }
 
   setLoop(enabled) {

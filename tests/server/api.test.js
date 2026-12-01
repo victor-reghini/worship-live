@@ -42,6 +42,18 @@ test('extractMusicalHintsFromText detects key, scale, BPM, and meter from worshi
   assert.equal(h2.scale, 'minor');
   assert.equal(h2.bpm, 98);
   assert.equal(h2.meter, '6/8');
+
+  const h3 = extractMusicalHintsFromText('Quem Mais é Digno | Tom de Sol');
+  assert.equal(h3.key, 'G');
+  assert.equal(h3.scale, 'major');
+
+  const h4 = extractMusicalHintsFromText('Ministração em Ré menor');
+  assert.equal(h4.key, 'D');
+  assert.equal(h4.scale, 'minor');
+
+  const h5 = extractMusicalHintsFromText('Tom: Fá#');
+  assert.equal(h5.key, 'F#');
+  assert.equal(h5.scale, 'major');
 });
 
 test('cleanYouTubeTrackQuery, parseLrcLyrics, distributePlainLyrics, and extractLyricsFromDescription work properly', () => {

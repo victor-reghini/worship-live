@@ -71,6 +71,7 @@ export class ImportTrackUseCase {
       }
     }
 
+    const keyPending = !analysis?.key && !hints.key;
     const key = analysis?.key || hints.key || 'C';
     const scale = analysis?.scale || hints.scale || 'major';
     const bpm = String(analysis?.bpm || hints.bpm || '72');
@@ -105,6 +106,7 @@ export class ImportTrackUseCase {
         duration: Number(meta.duration) || 0,
         lyricsSource: meta.lyricsSource || 'none',
         audioAttached,
+        keyPending,
       },
       stems: stemsMeta,
       chordSheet,
@@ -194,6 +196,7 @@ export class ImportTrackUseCase {
         fileName: file.name,
         duration: Math.round(audioBuffer.duration),
         audioAttached: true,
+        keyPending: false,
       },
       stems: STEM_DEFINITIONS.map((d) => ({ id: d.id, label: d.label })),
       chordSheet,

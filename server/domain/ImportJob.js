@@ -4,7 +4,11 @@ const NOTE_MAP = {
   C: 'C', 'C#': 'C#', DB: 'C#', D: 'D', 'D#': 'Eb', EB: 'Eb',
   E: 'E', F: 'F', 'F#': 'F#', GB: 'F#', G: 'G', 'G#': 'Ab', AB: 'Ab',
   A: 'A', 'A#': 'Bb', BB: 'Bb', B: 'B',
+  DO: 'C', 'DÓ': 'C', RE: 'D', 'RÉ': 'D', MI: 'E',
+  FA: 'F', 'FÁ': 'F', SOL: 'G', LA: 'A', 'LÁ': 'A', SI: 'B',
 };
+
+const SOLFEGE_NOTES_RE = '(?:d[oó]|r[eé]|mi|f[aá]|sol|l[aá]|si)';
 
 /**
  * Validates a YouTube URL and extracts its canonical videoId.
@@ -74,7 +78,7 @@ export function extractMusicalHintsFromText(text) {
     hints.meter = meterMatch[1];
   }
 
-  const keyMatch = input.match(/(?:tom|key|tonalidade)\s*[:\-]?\s*([A-G][#b]?)(m|min|menor)?\b/i)
+  const keyMatch = input.match(/(?:tom|key|tonalidade)\s*(?:de|:|-)?\s*([A-G][#b]?)(m|min|menor)?(?![a-záéíóúâêôãõç\w])/i)
     || input.match(/[\[(|]\s*([A-G][#b]?)(m)?\s*[\])|]/);
   if (keyMatch) {
     const rawNote = keyMatch[1].toUpperCase();
@@ -82,6 +86,19 @@ export function extractMusicalHintsFromText(text) {
     if (mapped) {
       hints.key = mapped;
       hints.scale = keyMatch[2] ? 'minor' : 'major';
+    }
+  } else {
+    const ptRe = new RegExp(`(?:tom\\s*(?:de|:|-)?|\\bem)\\s+(${SOLFEGE_NOTES_RE})\\s*(#|sustenido|b|bemol)?\\s*(m|min|menor|maior)?(?![a-záéíóúâêôãõç\\w])`, 'i');
+    const ptMatch = input.match(ptRe);
+    if (ptMatch) {
+      const baseNote = NOTE_MAP[ptMatch[1].toUpperCase()];
+      if (baseNote) {
+        let acc = '';
+        if (ptMatch[2]) acc = /#|sustenido/i.test(ptMatch[2]) ? '#' : 'b';
+        const combinedKey = acc ? NOTE_MAP[`${baseNote}${acc}`.toUpperCase()] || baseNote : baseNote;
+        hints.key = combinedKey;
+        hints.scale = ptMatch[3] && /^m(in|enor)?$/i.test(ptMatch[3]) ? 'minor' : 'major';
+      }
     }
   }
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   detectChordFromChroma,
+  detectKeyFromChordsAndChroma,
   detectKeyFromChromagram,
   estimateBpmFromOnsets,
   estimateMeterFromOnsets,
@@ -73,4 +74,46 @@ test('estimateBpmFromOnsets and estimateMeterFromOnsets recover 120 BPM 4/4 puls
 
   const meter = estimateMeterFromOnsets(onsets, bpm, frameRate);
   assert.equal(meter, '4/4');
+});
+
+test('detectKeyFromChordsAndChroma resolves G major worship progressions starting on C instead of C major', () => {
+  // Typical worship progression in G starting on IV (C, G, D, Em, C, G, D, G)
+  const gChords = [
+    { time: 0, endTime: 4, chord: 'C' },
+    { time: 4, endTime: 8, chord: 'G' },
+    { time: 8, endTime: 12, chord: 'D' },
+    { time: 12, endTime: 16, chord: 'Em' },
+    { time: 16, endTime: 20, chord: 'C' },
+    { time: 20, endTime: 24, chord: 'G' },
+    { time: 24, endTime: 28, chord: 'D' },
+    { time: 28, endTime: 32, chord: 'G' },
+  ];
+  // Even with slightly C-heavy chromagram, harmonic-field fit (D has F#) identifies G major
+  const biasedChroma = [5, 0, 3, 0, 4, 0.5, 2, 5, 0, 2, 0, 3];
+  const gRes = detectKeyFromChordsAndChroma(gChords, biasedChroma);
+  assert.equal(gRes.key, 'G');
+  assert.equal(gRes.scale, 'major');
+
+  // C major progression
+  const cChords = [
+    { time: 0, endTime: 4, chord: 'C' },
+    { time: 4, endTime: 8, chord: 'G' },
+    { time: 8, endTime: 12, chord: 'Am' },
+    { time: 12, endTime: 16, chord: 'F' },
+  ];
+  const cRes = detectKeyFromChordsAndChroma(cChords);
+  assert.equal(cRes.key, 'C');
+  assert.equal(cRes.scale, 'major');
+
+  // E minor progression
+  const emChords = [
+    { time: 0, endTime: 4, chord: 'Em' },
+    { time: 4, endTime: 8, chord: 'C' },
+    { time: 8, endTime: 12, chord: 'G' },
+    { time: 12, endTime: 16, chord: 'D' },
+    { time: 16, endTime: 20, chord: 'Em' },
+  ];
+  const emRes = detectKeyFromChordsAndChroma(emChords);
+  assert.equal(emRes.key, 'E');
+  assert.equal(emRes.scale, 'minor');
 });

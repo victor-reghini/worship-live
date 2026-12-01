@@ -2,6 +2,7 @@ import {
   CHORD_TEMPLATES,
   KRUMHANSL_MAJOR,
   KRUMHANSL_MINOR,
+  NOTE_ALIASES,
   NOTES,
 } from '../constants/music.js';
 
@@ -66,6 +67,142 @@ export function detectKeyFromChromagram(avgChroma) {
 
   const margin = Math.max(0, best.score - (Number.isFinite(secondBest) ? secondBest : 0));
   const confidence = Math.max(0, Math.min(1, 0.5 + best.score * 0.35 + margin * 0.5));
+  return { key: best.key, scale: best.scale, confidence: Number(confidence.toFixed(3)) };
+}
+
+function parseChordRootAndQuality(symbol) {
+  if (typeof symbol !== 'string' || !symbol || symbol === 'N.C.') return null;
+  const main = symbol.split('/')[0].trim();
+  const match = main.match(/^([A-G][#b]?)(.*)$/);
+  if (!match) return null;
+  const canonical = NOTES.includes(match[1]) ? match[1] : NOTE_ALIASES[match[1]];
+  if (!canonical) return null;
+  const rootIdx = NOTES.indexOf(canonical);
+  const rest = match[2] || '';
+  const isDim = rest.startsWith('dim');
+  const isMinor = !isDim && /^m(?!aj)/i.test(rest);
+  const isSuspended = /^sus/i.test(rest) || rest === '5';
+  return {
+    rootIdx,
+    quality: isDim ? 'dim' : isMinor ? 'minor' : isSuspended ? 'neutral' : 'major',
+  };
+}
+
+function scoreChordInKey(parsed, keyIdx, scale) {
+  const interval = ((parsed.rootIdx - keyIdx) % 12 + 12) % 12;
+  const q = parsed.quality;
+
+  if (scale === 'major') {
+    if (interval === 0) return q === 'minor' ? -0.6 : 2.2; // I
+    if (interval === 7) return q === 'minor' ? -0.3 : 1.7; // V
+    if (interval === 5) return q === 'minor' ? 0.2 : 1.5;  // IV
+    if (interval === 9) return q === 'minor' || q === 'neutral' ? 1.3 : -0.4; // vi
+    if (interval === 2) return q === 'minor' || q === 'neutral' ? 1.0 : -0.5; // ii
+    if (interval === 4) return q === 'minor' || q === 'neutral' ? 0.9 : -0.5; // iii
+    if (interval === 11) return q === 'dim' ? 0.6 : -0.8; // vii°
+    return -1.2;
+  }
+
+  // Minor harmonic/natural diatonic fit
+  if (interval === 0) return q === 'major' ? -0.6 : 2.2; // i
+  if (interval === 7) return q === 'dim' ? -0.4 : 1.6;   // v / V
+  if (interval === 5) return q === 'major' ? 0.2 : 1.5;  // iv
+  if (interval === 3) return q === 'minor' ? -0.4 : 1.4; // III
+  if (interval === 8) return q === 'minor' ? -0.4 : 1.3; // VI
+  if (interval === 10) return q === 'minor' ? -0.4 : 1.2; // VII
+  if (interval === 2) return q === 'dim' || q === 'minor' ? 0.6 : -0.8; // ii°
+  return -1.2;
+}
+
+/**
+ * Combines chord-progression harmonic-field scoring (55%) with Krumhansl chromagram correlation (45%)
+ * to avoid classic I vs IV confusions (e.g., G vs C in worship progressions).
+ * @param {Array<{ time?: number, endTime?: number, chord: string }>} chords
+ * @param {number[]|null} avgChroma
+ * @returns {{ key: string, scale: 'major'|'minor', confidence: number }}
+ */
+export function detectKeyFromChordsAndChroma(chords, avgChroma = null) {
+  const validChords = Array.isArray(chords)
+    ? chords
+        .map((c) => ({
+          parsed: parseChordRootAndQuality(c?.chord),
+          weight: Math.max(0.5, (Number(c?.endTime) || 0) - (Number(c?.time) || 0) || 1),
+        }))
+        .filter((x) => x.parsed !== null)
+    : [];
+
+  const hasChroma = Array.isArray(avgChroma) && avgChroma.length === 12 && avgChroma.some((v) => v > 0);
+  if (validChords.length < 2) {
+    return hasChroma ? detectKeyFromChromagram(avgChroma) : { key: 'C', scale: 'major', confidence: 0 };
+  }
+
+  const chromaScores = new Map();
+  if (hasChroma) {
+    for (let root = 0; root < 12; root++) {
+      const rotated = Array.from({ length: 12 }, (_, i) => avgChroma[(root + i) % 12]);
+      chromaScores.set(`${root}:major`, pearsonCorrelation(rotated, KRUMHANSL_MAJOR));
+      chromaScores.set(`${root}:minor`, pearsonCorrelation(rotated, KRUMHANSL_MINOR));
+    }
+  }
+
+  const totalWeight = validChords.reduce((acc, c) => acc + c.weight, 0) || 1;
+  const rawChordScores = [];
+
+  for (let root = 0; root < 12; root++) {
+    for (const scale of ['major', 'minor']) {
+      let fitSum = 0;
+      for (const item of validChords) {
+        fitSum += scoreChordInKey(item.parsed, root, scale) * item.weight;
+      }
+      let normalizedFit = fitSum / totalWeight;
+
+      // Cadence bonuses on first and last chords (normalized softly)
+      const firstMatch = validChords[0].parsed.rootIdx === root
+        && ((scale === 'major' && validChords[0].parsed.quality !== 'minor')
+          || (scale === 'minor' && validChords[0].parsed.quality !== 'major'));
+      const last = validChords[validChords.length - 1].parsed;
+      const lastMatch = last.rootIdx === root
+        && ((scale === 'major' && last.quality !== 'minor')
+          || (scale === 'minor' && last.quality !== 'major'));
+
+      if (firstMatch) normalizedFit += 0.8 / Math.max(2, validChords.length * 0.5);
+      if (lastMatch) normalizedFit += 1.2 / Math.max(2, validChords.length * 0.5);
+
+      rawChordScores.push({ root, scale, chordScore: normalizedFit });
+    }
+  }
+
+  const minC = Math.min(...rawChordScores.map((x) => x.chordScore));
+  const maxC = Math.max(...rawChordScores.map((x) => x.chordScore));
+  const rangeC = maxC - minC || 1;
+
+  let minK = 0;
+  let rangeK = 1;
+  if (hasChroma) {
+    const vals = [...chromaScores.values()];
+    minK = Math.min(...vals);
+    rangeK = (Math.max(...vals) - minK) || 1;
+  }
+
+  let best = { key: 'C', scale: 'major', score: -Infinity };
+  let secondBest = -Infinity;
+
+  for (const item of rawChordScores) {
+    const normChord = (item.chordScore - minC) / rangeC;
+    const combined = hasChroma
+      ? 0.55 * normChord + 0.45 * (((chromaScores.get(`${item.root}:${item.scale}`) ?? 0) - minK) / rangeK)
+      : normChord;
+
+    if (combined > best.score) {
+      secondBest = best.score;
+      best = { key: NOTES[item.root], scale: item.scale, score: combined };
+    } else if (combined > secondBest) {
+      secondBest = combined;
+    }
+  }
+
+  const margin = Math.max(0, best.score - (Number.isFinite(secondBest) ? secondBest : 0));
+  const confidence = Math.max(0, Math.min(1, 0.55 + margin * 1.1));
   return { key: best.key, scale: best.scale, confidence: Number(confidence.toFixed(3)) };
 }
 

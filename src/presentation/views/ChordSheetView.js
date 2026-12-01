@@ -92,6 +92,10 @@ export class ChordSheetView {
     });
   }
 
+  isEditing() {
+    return !this.editorBox.hidden || !this.lyricsBox.hidden;
+  }
+
   render(song, hasAudioLoaded = false) {
     const sheet = song?.chordSheet;
     this.currentSheet = sheet || null;
@@ -114,7 +118,8 @@ export class ChordSheetView {
       description: ' · Letra (Descrição)',
     };
     const lyricsBadge = lyricsLabelMap[song.source?.lyricsSource] || '';
-    this.metaEl.textContent = `${song.name} · Tom ${formatSongKeyLabel({ key: sheet.key, scale: sheet.scale })} · ${sheet.meter} · ${sheet.bpm} BPM${lyricsBadge}`;
+    const keySuffix = song.source?.keyPending ? ' (tom aguardando áudio)' : '';
+    this.metaEl.textContent = `${song.name} · Tom ${formatSongKeyLabel({ key: sheet.key, scale: sheet.scale })}${keySuffix} · ${sheet.meter} · ${sheet.bpm} BPM${lyricsBadge}`;
 
     this.linesEl.replaceChildren();
     this.lineElements = [];
