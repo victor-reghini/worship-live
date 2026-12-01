@@ -1,0 +1,116 @@
+@media (max-width: 1120px) {
+  .stems-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 850px) {
+  .grid,
+  .free-mode .control-panels {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  main {
+    padding: 12px;
+  }
+
+  .free-options {
+    grid-template-columns: 1fr;
+  }
+
+  .free-options button {
+    min-height: 50px;
+  }
+
+  .modebar {
+    width: 100%;
+  }
+
+  .modebar button {
+    flex: 1;
+    padding: 10px 8px;
+  }
+
+  .free-banner {
+    padding: 14px;
+  }
+
+  .stems-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .import-url-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 440px) {
+  main {
+    padding: 8px;
+  }
+
+  section {
+    padding: 12px;
+  }
+
+  button,
+  input,
+  select {
+    font-size: 14px;
+  }
+
+  #keys {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .editFields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .editFields label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .songrow {
+    grid-template-columns: 20px minmax(0, 1fr) 58px 24px;
+    gap: 3px;
+  }
+
+  .heading {
+    gap: 8px;
+  }
+
+  .heading button {
+    font-size: 12px;
+  }
+
+  .song {
+    font-size: 13px;
+  }
+
+  .song small {
+    font-size: 11px;
+  }
+
+  .playSong {
+    min-width: 0;
+    padding: 8px 4px;
+  }
+
+  .big {
+    font-size: 28px;
+  }
+
+  input[type='range'] {
+    width: 120px;
+  }
+
+  .stems-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .chord-lyric {
+    margin-left: 0;
+  }
+}

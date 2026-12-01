@@ -1,0 +1,161 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: 16px var(--font-sans);
+  margin: 0;
+}
+
+main {
+  max-width: 1440px;
+  margin: auto;
+  padding: 20px 28px;
+}
+
+h1 {
+  margin: 0;
+  color: var(--text-accent);
+  font-size: 26px;
+  letter-spacing: -0.7px;
+}
+
+h2 {
+  margin: 0 0 14px;
+  font-size: 1.2rem;
+}
+
+small,
+p {
+  color: var(--text-secondary);
+}
+
+main > p {
+  margin: 4px 0 14px;
+  font-size: 13px;
+}
+
+section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  margin: 12px 0;
+  min-width: 0;
+}
+
+section > p {
+  font-size: 13px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  background: var(--bg-control);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  max-width: 100%;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--bg-control-hover);
+}
+
+button.active {
+  background: var(--accent-active);
+  border-color: var(--border-active);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--text-accent);
+  outline-offset: 2px;
+}
+
+label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+input[type='number'] {
+  width: 90px;
+}
+
+input[type='range'] {
+  width: 145px;
+  accent-color: #91ccbf;
+}
+
+summary {
+  cursor: pointer;
+  color: #b6c6d4;
+  font-size: 14px;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.row > * {
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.primary {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary-border);
+}
+
+.primary:hover:not(:disabled) {
+  background: #2b8073;
+}
+
+.danger {
+  background: var(--accent-danger);
+}
+
+.warn {
+  color: var(--text-warn);
+}
+
+.big {
+  font-size: 36px;
+  font-weight: 700;
+}
+
+.liveLabel {
+  color: var(--text-accent);
+  font-weight: bold;
+}
+
+[hidden] {
+  display: none !important;
+}

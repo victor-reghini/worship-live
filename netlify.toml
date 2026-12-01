@@ -1,0 +1,23 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["server/**"]
+
+[[redirects]]
+  from = "/api/capabilities"
+  to = "/.netlify/functions/capabilities"
+  status = 200
+
+[[redirects]]
+  from = "/api/youtube/metadata"
+  to = "/.netlify/functions/youtube-metadata"
+  status = 200
+
+[[redirects]]
+  from = "/api/youtube/audio"
+  to = "/.netlify/functions/youtube-audio"
+  status = 200

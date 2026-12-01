@@ -1,0 +1,107 @@
+.chord-sheet-panel {
+  border-color: #463c63;
+}
+
+.chord-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chord-live-readout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #141c25;
+  border: 1px solid var(--border-default);
+  margin-bottom: 12px;
+}
+
+.chord-now {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-warn);
+  min-width: 72px;
+}
+
+.chord-notes {
+  font-size: 13px;
+  color: var(--text-accent);
+}
+
+.chord-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 10px;
+  background: #121820;
+  border: 1px solid var(--border-default);
+  font-family: var(--font-mono);
+}
+
+.chord-line-block {
+  padding: 6px 8px;
+  border-radius: 6px;
+  border-left: 3px solid transparent;
+  transition: background 0.15s ease;
+}
+
+.chord-line-block.active {
+  background: #1c2f33;
+  border-left-color: var(--text-accent);
+}
+
+.chord-line-top {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chord-time {
+  color: #7c91a4;
+  font-size: 12px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.chord-symbols {
+  color: var(--text-warn);
+  font-weight: 700;
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.chord-lyric {
+  color: var(--text-primary);
+  font-size: 14px;
+  margin-left: 58px;
+  white-space: pre-wrap;
+}
+
+.chord-editor-area,
+.lyrics-paste-area {
+  width: 100%;
+  min-height: 220px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lyrics-align-box {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-default);
+}

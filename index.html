@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Worship Live 2.1</title>
+  <link rel="stylesheet" href="./styles/tokens.css">
+  <link rel="stylesheet" href="./styles/base.css">
+  <link rel="stylesheet" href="./styles/components.css">
+  <link rel="stylesheet" href="./styles/youtube-import.css">
+  <link rel="stylesheet" href="./styles/stem-mixer.css">
+  <link rel="stylesheet" href="./styles/chord-sheet.css">
+  <link rel="stylesheet" href="./styles/responsive.css">
+</head>
+<body>
+  <main>
+    <h1>Worship Live</h1>
+    <p>2.1 • zero IA • áudio sintetizado + mixer 6-stems DSP em tempo real • pronto para Netlify</p>
+
+    <div class="row">
+      <button id="enable" type="button">Ativar áudio</button>
+      <button id="panic" type="button" class="danger" title="Parada suave; Esc interrompe imediatamente em emergência">Parar tudo (fade)</button>
+      <span id="status" role="status">Áudio desativado</span>
+    </div>
+
+    <div class="screen-lock">
+      <label><input id="keepScreen" type="checkbox" checked> Manter tela ligada</label>
+      <small id="screenStatus" role="status" aria-live="polite">Verificando proteção da tela…</small>
+    </div>
+
+    <nav class="modebar" aria-label="Modo de operação">
+      <button id="planned" type="button" aria-pressed="true">☰ Repertório</button>
+      <button id="free" type="button" aria-pressed="false">⚡ Espontâneo</button>
+    </nav>
+
+    <div id="freeBanner" class="free-banner" hidden>
+      <h2>⚡ Ministração espontânea</h2>
+      <p>Música decidida na hora? Escolha o que deseja preparar. O repertório permanece salvo. Nenhum som inicia automaticamente.</p>
+      <div class="free-options">
+        <button id="setupClick" type="button"><strong>♪ Apenas click</strong><small>Informe o BPM ou use Tap Tempo</small></button>
+        <button id="setupPad" type="button"><strong>♬ Apenas pad</strong><small>Escolha o tom e o modo</small></button>
+        <button id="setupBoth" type="button"><strong>♪ Click + pad</strong><small>Configure os dois e inicie juntos</small></button>
+      </div>
+      <div class="free-status">
+        <span id="freeClickStatus">Click parado</span>
+        <span id="freePadStatus">Pad parado</span>
+      </div>
+      <p class="mode-note" id="freeNote">Para voltar ao repertório, pare o click. O pad pode continuar.</p>
+    </div>
+
+    <section id="youtubeImportPanel" class="import-panel" hidden aria-label="Importar música do YouTube ou áudio local">
+      <div class="heading">
+        <div>
+          <h2>Importar música (YouTube ou Arquivo Local)</h2>
+          <small>Zero IA • DSP em tempo real • extrai tom, compasso, BPM, letra e ativa mixer 6-stems</small>
+        </div>
+        <button id="closeImportPanel" type="button">Fechar</button>
+      </div>
+
+      <div id="importCapabilityBanner" class="import-cap-banner">Verificando recursos…</div>
+
+      <div class="import-tabs" role="tablist">
+        <button id="tabYoutube" type="button" role="tab" class="active" aria-selected="true">Link do YouTube</button>
+        <button id="tabLocalFile" type="button" role="tab" aria-selected="false">Arquivo local (Offline DSP)</button>
+      </div>
+
+      <form id="youtubeImportForm">
+        <div class="import-url-row">
+          <input id="ytUrl" type="url" placeholder="https://www.youtube.com/watch?v=... ou https://youtu.be/..." autocomplete="off">
+          <button id="ytSubmit" type="submit" class="primary">Importar do YouTube</button>
+        </div>
+      </form>
+
+      <div id="localFilePanel" hidden>
+        <div class="row">
+          <input id="localAudioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac">
+          <button id="localAudioSubmit" type="button" class="primary">Analisar e separar offline</button>
+        </div>
+        <small>Processado 100% no navegador via Web Audio DSP em tempo real (zero cópias pesadas, funciona offline).</small>
+      </div>
+
+      <div class="import-options">
+        <label><input id="optImportPad" type="checkbox" checked> Configurar Pad no tom detectado</label>
+        <label><input id="optImportStems" type="checkbox" checked> Ativar mixer 6-stems (Voz, Bateria, Baixo, Guitarra, Teclado, Outros)</label>
+        <label><input id="optImportChordSheet" type="checkbox" checked> Gerar cifra com notas e letra</label>
+      </div>
+
+      <div id="importProgressBox" class="import-progress" hidden>
+        <div class="progress-track"><div id="importProgressFill" class="progress-fill"></div></div>
+        <small id="importProgressText">Preparando…</small>
+      </div>
+      <div id="importError" class="import-error" role="alert" hidden></div>
+    </section>
+
+    <div class="grid">
+      <section class="playlist">
+        <div class="heading">
+          <div>
+            <h2>Repertório</h2>
+            <small id="count"></small>
+          </div>
+          <div class="heading-actions">
+            <button id="openYoutubeImport" type="button">▶ Importar YouTube</button>
+            <button id="add" type="button" class="primary">+ Adicionar música</button>
+          </div>
+        </div>
+        <div id="songs"></div>
+        <details class="tools">
+          <summary>Compartilhar repertório</summary>
+          <div class="toolbar">
+            <button id="export" type="button">Exportar</button>
+            <button id="import" type="button">Importar</button>
+            <input id="file" type="file" accept=".json,application/json" hidden>
+          </div>
+          <small>Exporte para guardar ou compartilhar suas músicas.</small>
+        </details>
+      </section>
+
+      <div class="control-panels">
+        <section id="clickPanel">
+          <h2 id="current">Modo espontâneo</h2>
+          <p id="clickHint" class="free-hint" hidden>1. Defina o andamento e o compasso. 2. Inicie o click quando estiver pronto.</p>
+          <div class="row">
+            <label>BPM <input id="bpm" type="number" min="30" max="250" step="0.5" placeholder="BPM"></label>
+            <button id="tap" type="button">Tap tempo</button>
+            <label>Compasso
+              <select id="meter">
+                <option>4/4</option>
+                <option>3/4</option>
+                <option>2/4</option>
+                <option>6/8</option>
+                <option>12/8</option>
+              </select>
+            </label>
+          </div>
+          <small id="pulse">6/8 e 12/8: BPM em semínimas pontuadas.</small>
+          <div class="row">
+            <div class="clickModes" role="group" aria-label="Modo do click">
+              <button id="normalClick" type="button" aria-pressed="false">Normal ×1</button>
+              <button id="double" type="button" aria-pressed="true">Dobrado ×2</button>
+            </div>
+            <strong id="effective" aria-live="polite">Click dobrado</strong>
+          </div>
+          <div id="beat">—</div>
+          <div class="row spacer-bottom">
+            <label>Timbre do click
+              <select id="clickTone">
+                <option value="digital">Digital (original)</option>
+                <option value="wood">Woodblock</option>
+                <option value="rim">Rimshot</option>
+                <option value="cow">Cowbell</option>
+                <option value="soft">Soft</option>
+              </select>
+            </label>
+            <button id="previewTone" type="button">Ouvir timbre</button>
+          </div>
+          <div class="row">
+            <button id="click" type="button">Iniciar click</button>
+            <label>Volume <input id="cv" type="range" min="0" max="100" value="80"></label>
+          </div>
+        </section>
+
+        <section id="padPanel">
+          <h2>Pad <span id="tone" class="big">C</span></h2>
+          <p id="padHint" class="free-hint" hidden>Escolha o tom e o modo. Você pode iniciar o pad sem definir BPM.</p>
+          <div id="keys" class="row"></div>
+          <div class="row spacer-top">
+            <label>Modo
+              <select id="scale">
+                <option value="neutral">Neutro (sem terça)</option>
+                <option value="major">Maior</option>
+                <option value="minor">Menor</option>
+              </select>
+            </label>
+            <label>Fade (s) <input id="fade" type="number" min="0.5" max="10" step="0.5" value="3"></label>
+          </div>
+          <p>
+            <label>Timbre
+              <select id="padTone">
+                <option value="ambient">Atmosférico (novo)</option>
+                <option value="organic">Orgânico</option>
+                <option value="classic">Clássico (anterior)</option>
+              </select>
+            </label>
+            <label>Brilho <input id="bright" type="range" min="0" max="100" value="25"></label>
+            <label>Volume <input id="pv" type="range" min="0" max="100" value="80"></label>
+          </p>
+          <button id="pad" type="button">Iniciar pad</button>
+        </section>
+      </div>
+    </div>
+
+    <section id="bothPanel" hidden>
+      <div class="row">
+        <button id="bothStart" type="button" class="primary">▶ Iniciar click + pad</button>
+        <small>Use os controles individuais para parar apenas um deles.</small>
+      </div>
+    </section>
+
+    <section id="stemMixerPanel" class="mixer-panel" hidden>
+      <div class="heading">
+        <div>
+          <h2>Mixer de Instrumentos (DSP em Tempo Real)</h2>
+          <small id="stemEngineInfo">Zero IA • 1 único buffer roteado em 6 faixas ao vivo (0% a 150%)</small>
+        </div>
+        <div class="heading-actions">
+          <label><input id="syncStemsWithPlay" type="checkbox"> Tocar stems ao dar Play na música</label>
+          <button id="resetStemMix" type="button">Resetar mix (100%)</button>
+        </div>
+      </div>
+
+      <div class="mixer-transport">
+        <button id="stemPlayPause" type="button" class="primary">▶ Tocar faixas</button>
+        <button id="stemStop" type="button">■ Parar faixas</button>
+        <button id="stemLoop" type="button" aria-pressed="false">↻ Loop</button>
+        <input id="stemSeek" class="mixer-seek" type="range" min="0" max="100" step="0.1" value="0" aria-label="Posição da música">
+        <span id="stemTime" class="mixer-time">00:00 / 00:00</span>
+        <label>Master <input id="stemMasterVol" type="range" min="0" max="120" value="100"></label>
+      </div>
+
+      <div id="stemsGrid" class="stems-grid"></div>
+    </section>
+
+    <section id="chordSheetPanel" class="chord-sheet-panel" hidden>
+      <div class="heading">
+        <div>
+          <h2>Cifra &amp; Notas Detectadas</h2>
+          <small id="chordSheetMeta"></small>
+        </div>
+        <div class="chord-toolbar">
+          <button id="attachAudioToSongBtn" type="button" class="primary" hidden>Anexar áudio (MP3/WAV/M4A)</button>
+          <input id="attachAudioFileInput" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac" hidden>
+          <button id="transposeDown" type="button">-1 semitom</button>
+          <button id="transposeUp" type="button">+1 semitom</button>
+          <button id="applyKeyToPad" type="button">Aplicar tom ao Pad</button>
+          <button id="toggleChordEdit" type="button">Editar cifra</button>
+          <button id="toggleLyricsAlign" type="button">Colar letra e alinhar</button>
+          <button id="copyChordSheet" type="button">Copiar</button>
+          <button id="downloadChordSheet" type="button">Baixar .txt</button>
+        </div>
+      </div>
+
+      <div class="chord-live-readout">
+        <div>
+          <small>Acorde atual</small>
+          <div id="activeChordSymbol" class="chord-now">—</div>
+        </div>
+        <div>
+          <small>Notas tocadas no acorde</small>
+          <div id="activeChordNotes" class="chord-notes">Toque os stems ou clique em uma linha para visualizar as notas</div>
+        </div>
+      </div>
+
+      <div id="chordLinesContainer" class="chord-lines"></div>
+
+      <div id="chordEditorBox" hidden>
+        <textarea id="chordEditorTextarea" class="chord-editor-area" aria-label="Editar cifra manualmente"></textarea>
+        <div class="row spacer-top">
+          <button id="saveChordEdit" type="button" class="primary">Salvar cifra</button>
+          <button id="cancelChordEdit" type="button">Cancelar</button>
+        </div>
+      </div>
+
+      <div id="lyricsAlignBox" class="lyrics-align-box" hidden>
+        <small>Cole a letra da música (uma estrofe/verso por linha) para alinhar os acordes detectados automaticamente:</small>
+        <textarea id="lyricsPasteTextarea" class="lyrics-paste-area spacer-top" placeholder="Cole aqui a letra da música..."></textarea>
+        <div class="row spacer-top">
+          <button id="applyLyricsAlign" type="button" class="primary">Alinhar acordes com esta letra</button>
+          <button id="cancelLyricsAlign" type="button">Cancelar</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <details>
+        <summary>Saídas de áudio e passagem de som</summary>
+        <div class="row">
+          <label>Click
+            <select id="route">
+              <option value="L">L — esquerda</option>
+              <option value="R">R — direita</option>
+            </select>
+          </label>
+          <span id="routing">Pad: R — direita</span>
+          <label>Stems
+            <select id="stemRoute">
+              <option value="stereo">Estéreo (L+R)</option>
+              <option value="pad">Mesmo canal do Pad (isolado do Click)</option>
+            </select>
+          </label>
+          <button id="testC" type="button">Testar click</button>
+          <button id="testP" type="button">Testar pad</button>
+        </div>
+        <p class="warn">Use fones primeiro. Desative áudio mono no Windows e efeitos que misturem canais. Confirme fisicamente as duas saídas antes de conectar ao PA. Roteamento só pode mudar com os sons parados. Mantenha o navegador em primeiro plano e o notebook sem suspensão. Confira se a proteção da tela está ativa; caso indisponível, ajuste o tempo de bloqueio nas configurações do aparelho.</p>
+      </details>
+    </section>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

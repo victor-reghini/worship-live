@@ -1,0 +1,15 @@
+{
+  "name": "worship-live",
+  "version": "2.1.0",
+  "description": "Worship Live — ferramenta ultraleve de palco e ensaio (Click, Pad, Mixer 6-Stems em tempo real, YouTube e Cifras) pronta para Netlify Free Tier",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "node server/main.js",
+    "dev": "node --watch server/main.js",
+    "test": "node --test tests/**/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
