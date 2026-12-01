@@ -2,6 +2,20 @@
   border-color: #365261;
 }
 
+.stem-no-audio-box {
+  padding: 12px;
+  border-radius: 10px;
+  background: #1c242d;
+  border: 1px solid #76603b;
+  margin-bottom: 14px;
+}
+
+.stem-no-audio-box p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #e6d7bd;
+}
+
 .mixer-transport {
   display: flex;
   flex-wrap: wrap;

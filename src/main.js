@@ -43,6 +43,7 @@ function bootstrap() {
   let plannedEmpty = false;
   let rafId = null;
   let lastMeterUpdateMs = 0;
+  let lastChordDetectMs = 0;
 
   let statusBarView;
   let modeView;
@@ -118,7 +119,10 @@ function bootstrap() {
   });
 
   function ensureRenderLoop() {
-    const needsLoop = clickEngine.isActive() || stemMixerEngine.isPlaying() || padEngine.getTailCount() > 0;
+    const needsLoop = clickEngine.isActive()
+      || stemMixerEngine.isPlaying()
+      || stemMixerEngine.isLiveCapture()
+      || padEngine.getTailCount() > 0;
     if (needsLoop && rafId === null) {
       rafId = requestAnimationFrame(renderTick);
     }
@@ -137,15 +141,27 @@ function bootstrap() {
       }
     }
 
-    if (stemMixerEngine.isPlaying() && nowMs - lastMeterUpdateMs >= 50) {
+    const stemActive = stemMixerEngine.isPlaying() || stemMixerEngine.isLiveCapture();
+    if (stemActive && nowMs - lastMeterUpdateMs >= 50) {
       lastMeterUpdateMs = nowMs;
       const currentTime = stemMixerEngine.getCurrentTime();
       stemMixerView.updateLiveProgress({
         currentTime,
         duration: stemMixerEngine.getDuration(),
         levels: stemMixerEngine.getLevels(),
+        liveCapture: stemMixerEngine.isLiveCapture(),
       });
-      chordSheetView.updateLiveTime(currentTime);
+      if (stemMixerEngine.isPlaying()) {
+        chordSheetView.updateLiveTime(currentTime);
+      }
+    }
+
+    if (stemMixerEngine.isLiveCapture() && nowMs - lastChordDetectMs >= 250) {
+      lastChordDetectMs = nowMs;
+      const detected = stemMixerEngine.detectLiveChord();
+      if (detected && detected.chord !== 'N.C.') {
+        chordSheetView.showLiveDetectedChord(detected.chord, detected.notes);
+      }
     }
 
     ensureRenderLoop();
@@ -161,6 +177,7 @@ function bootstrap() {
     const free = selectedIndex < 0 && !plannedEmpty;
 
     statusBarView.setAudioReady(audioContextManager.isReady());
+    statusBarView.setExamplesLocked(editLocked || hasEditor);
     modeView.sync({
       free,
       clickOn,
@@ -190,8 +207,11 @@ function bootstrap() {
       editorIndex,
     });
 
+    const currentSong = selectedIndex >= 0 ? songs[selectedIndex] : null;
     stemMixerView.render({
-      visible: stemMixerEngine.hasStems(),
+      visible: stemMixerEngine.hasAudioSource() || currentSong?.source?.type === 'youtube',
+      hasAudio: stemMixerEngine.hasStems(),
+      liveCapture: stemMixerEngine.isLiveCapture(),
       playing: stemMixerEngine.isPlaying(),
       loop: stemMixerEngine.loop,
       duration: stemMixerEngine.getDuration(),
@@ -254,6 +274,19 @@ function bootstrap() {
       else {
         void wakeLock.release();
         statusBarView.setScreenLockMessage('Proteção desativada', 'idle');
+      }
+    },
+    onLoadExamples: () => {
+      if (playbackUseCases.isEditLocked() || editorIndex !== null) return;
+      const res = playlistUseCases.loadExampleSongs(songs);
+      songs = res.songs;
+      plannedEmpty = songs.length === 0;
+      if (res.addedCount > 0) {
+        void selectSong(res.firstAddedIndex >= 0 ? res.firstAddedIndex : 0);
+        setStatus(`${res.addedCount} músicas de exemplo carregadas`);
+      } else {
+        syncAll();
+        setStatus('As músicas de exemplo já estão no repertório');
       }
     },
   });
@@ -546,6 +579,46 @@ function bootstrap() {
     },
     onResetMix: () => {
       stemMixerEngine.resetMix();
+      syncAll();
+    },
+    onLoadLocalAudio: () => {
+      document.getElementById('attachAudioFileInput')?.click();
+    },
+    onStartLiveCapture: async () => {
+      if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+        setStatus('Captura de aba não suportada neste navegador. Use "Carregar áudio local".');
+        return;
+      }
+      try {
+        await playbackUseCases.enableAudio();
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+        for (const videoTrack of stream.getVideoTracks()) {
+          videoTrack.stop();
+        }
+        if (!stream.getAudioTracks().length) {
+          for (const t of stream.getTracks()) t.stop();
+          setStatus('Nenhum áudio compartilhado. Marque a opção "Compartilhar áudio da guia" ao selecionar a aba do YouTube.');
+          return;
+        }
+        stemMixerEngine.startLiveStream(stream);
+        setStatus('Captura da aba ativa — ajuste os faders dos 6 instrumentos em tempo real!');
+        syncAll();
+      } catch (err) {
+        if (err?.name !== 'AbortError') {
+          setStatus(err.message || 'Não foi possível capturar o áudio da aba.');
+        }
+      }
+    },
+    onStopLiveCapture: () => {
+      stemMixerEngine.stopLiveStream();
+      setStatus('Captura ao vivo encerrada');
       syncAll();
     },
   });

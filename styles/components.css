@@ -1,3 +1,27 @@
+.app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.app-header p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.empty-playlist {
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-control);
+  background: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 #status {
   min-height: 24px;
   font-size: 13px;

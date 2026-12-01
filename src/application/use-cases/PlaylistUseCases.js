@@ -14,7 +14,40 @@ export class PlaylistUseCases {
     if (Array.isArray(stored) && stored.every(isValidSong)) {
       return stored.map((s) => createSong(s));
     }
-    return getDefaultSongs();
+    return [];
+  }
+
+  /**
+   * Appends built-in example songs without duplicating songs that already exist by normalized name.
+   * @param {Array<object>} currentSongs
+   * @returns {{ songs: Array<object>, addedCount: number, firstAddedIndex: number, saved: boolean }}
+   */
+  loadExampleSongs(currentSongs = []) {
+    const existingNames = new Set(
+      currentSongs.map((s) => String(s?.name || '').trim().toLowerCase())
+    );
+    const examples = getDefaultSongs().filter(
+      (ex) => !existingNames.has(ex.name.trim().toLowerCase())
+    );
+
+    if (!examples.length) {
+      return {
+        songs: currentSongs,
+        addedCount: 0,
+        firstAddedIndex: currentSongs.length ? 0 : -1,
+        saved: true,
+      };
+    }
+
+    const firstAddedIndex = currentSongs.length;
+    const nextSongs = [...currentSongs, ...examples];
+    const saved = this.persist(nextSongs);
+    return {
+      songs: nextSongs,
+      addedCount: examples.length,
+      firstAddedIndex,
+      saved,
+    };
   }
 
   persist(songs) {

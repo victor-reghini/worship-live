@@ -60,6 +60,13 @@ export class PlaylistView {
     this.songsEl.replaceChildren();
     this.countEl.textContent = `${songs.length} ${songs.length === 1 ? 'música' : 'músicas'}`;
 
+    if (songs.length === 0 && editorIndex === null) {
+      this.songsEl.append(createEl('div', {
+        className: 'empty-playlist',
+        text: 'Nenhuma música no repertório ainda. Importe do YouTube, adicione manualmente (+ Adicionar música) ou clique em "Carregar exemplos" no topo.',
+      }));
+    }
+
     songs.forEach((song, i) => {
       if (editorIndex === i) {
         this.songsEl.append(this._buildEditorForm(i, song, editLocked));
@@ -97,7 +104,7 @@ export class PlaylistView {
           createEl('span', { className: 'badge', text: `${song.stems.length} Stems` }),
         ));
       }
-      if (song.chordSheet?.lines?.length) {
+      if (song.chordSheet?.lines?.length || song.chordSheet?.timedLyrics?.length) {
         let badges = detailEl.querySelector('.song-badges');
         if (!badges) {
           badges = createEl('span', { className: 'song-badges' });

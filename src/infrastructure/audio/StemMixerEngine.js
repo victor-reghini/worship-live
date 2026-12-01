@@ -1,9 +1,11 @@
 import { STEM_DEFINITIONS } from '../../domain/constants/music.js';
+import { detectChordFromChroma } from '../../domain/services/MusicTheoryService.js';
 
 /**
  * Zero-copy real-time 6-stem multitrack player.
- * Stores ONE single AudioBuffer per track and splits it in real time through native C++
- * Web Audio Mid/Side + BiquadFilter buses, eliminating ~250MB of WAV copies per song.
+ * Supports:
+ * 1) One single AudioBuffer per track split in real time via Web Audio Mid/Side + BiquadFilters.
+ * 2) Live browser tab/system MediaStream capture split in real time + live chord detection.
  */
 export class StemMixerEngine {
   /**
@@ -15,6 +17,12 @@ export class StemMixerEngine {
 
     this.trackBuffer = null;
     this.activeSource = null;
+
+    this.liveStream = null;
+    this.liveSource = null;
+    this.chordAnalyser = null;
+    this.chordFreqData = null;
+
     this.inputGain = null;
     this.splitter = null;
     this.midBus = null;
@@ -47,6 +55,14 @@ export class StemMixerEngine {
     return Boolean(this.trackBuffer);
   }
 
+  hasAudioSource() {
+    return Boolean(this.trackBuffer || this.liveStream);
+  }
+
+  isLiveCapture() {
+    return Boolean(this.liveStream);
+  }
+
   isPlaying() {
     return this.playing;
   }
@@ -56,6 +72,7 @@ export class StemMixerEngine {
   }
 
   getCurrentTime() {
+    if (this.liveStream) return 0;
     if (!this.playing || !this.audio.isReady()) {
       return this.offset;
     }
@@ -68,7 +85,7 @@ export class StemMixerEngine {
   }
 
   getChannelStates() {
-    const available = this.hasStems();
+    const available = this.hasAudioSource();
     return Array.from(this.channels.values()).map((c) => ({
       id: c.id,
       label: c.label,
@@ -79,10 +96,6 @@ export class StemMixerEngine {
     }));
   }
 
-  /**
-   * Loads a single AudioBuffer to be split in real time across the 6 instrument strips.
-   * @param {AudioBuffer} audioBuffer
-   */
   loadTrackBuffer(audioBuffer) {
     this.stop();
     this.trackBuffer = audioBuffer || null;
@@ -95,6 +108,85 @@ export class StemMixerEngine {
     this.trackBuffer = null;
     this.duration = 0;
     this.offset = 0;
+  }
+
+  /**
+   * Starts real-time 6-stem DSP separation and chord detection from a captured MediaStream (e.g. YouTube tab).
+   * @param {MediaStream} mediaStream
+   */
+  startLiveStream(mediaStream) {
+    if (!mediaStream || !this.audio.isReady()) return;
+    this.stop();
+
+    const ctx = this.audio.getContext();
+    const audioTracks = mediaStream.getAudioTracks();
+    const channelCount = audioTracks[0]?.getSettings?.().channelCount || 2;
+    const mono = channelCount < 2;
+
+    this._ensureDspGraph(ctx, mono);
+    this._applyGains();
+
+    this.liveStream = mediaStream;
+    this.liveSource = ctx.createMediaStreamSource(mediaStream);
+    this.liveSource.connect(this.inputGain);
+
+    for (const track of audioTracks) {
+      track.addEventListener('ended', () => {
+        if (this.liveStream === mediaStream) {
+          this.stopLiveStream();
+          this.onEnded();
+        }
+      }, { once: true });
+    }
+  }
+
+  stopLiveStream() {
+    if (this.liveSource) {
+      try { this.liveSource.disconnect(); } catch {}
+      this.liveSource = null;
+    }
+    if (this.liveStream) {
+      for (const track of this.liveStream.getTracks()) {
+        try { track.stop(); } catch {}
+      }
+      this.liveStream = null;
+    }
+  }
+
+  /**
+   * Computes current chord and notes from the live inputGain spectrum.
+   * @returns {{ chord: string, notes: string[] } | null}
+   */
+  detectLiveChord() {
+    if (!this.liveStream || !this.chordAnalyser || !this.chordFreqData || !this.audio.isReady()) {
+      return null;
+    }
+    this.chordAnalyser.getFloatFrequencyData(this.chordFreqData);
+    const sr = this.audio.getSampleRate();
+    const fftSize = this.chordAnalyser.fftSize;
+    const binHz = sr / fftSize;
+
+    const chroma = new Array(12).fill(0);
+    const bassChroma = new Array(12).fill(0);
+    const minBin = Math.max(1, Math.floor(55 / binHz));
+    const maxBin = Math.min(this.chordFreqData.length - 1, Math.ceil(2200 / binHz));
+    const bassMaxBin = Math.min(maxBin, Math.ceil(220 / binHz));
+
+    for (let bin = minBin; bin <= maxBin; bin++) {
+      const db = this.chordFreqData[bin];
+      if (db < -78) continue;
+      const mag = Math.pow(10, db / 20);
+      const freq = bin * binHz;
+      const midi = Math.round(69 + 12 * Math.log2(freq / 440));
+      const pc = ((midi % 12) + 12) % 12;
+      chroma[pc] += mag;
+      if (bin <= bassMaxBin) {
+        bassChroma[pc] += mag;
+      }
+    }
+
+    const res = detectChordFromChroma(chroma, bassChroma);
+    return { chord: res.chord, notes: res.notes };
   }
 
   setLoop(enabled) {
@@ -136,6 +228,7 @@ export class StemMixerEngine {
 
   play(startOffset = null) {
     if (!this.trackBuffer || !this.audio.isReady()) return;
+    this.stopLiveStream();
     const ctx = this.audio.getContext();
 
     if (startOffset !== null) {
@@ -185,6 +278,7 @@ export class StemMixerEngine {
     this.playGeneration += 1;
     this.offset = 0;
     this._stopSourceOnly();
+    this.stopLiveStream();
   }
 
   seek(seconds) {
@@ -201,9 +295,10 @@ export class StemMixerEngine {
    * @returns {Record<string, number>}
    */
   getLevels() {
+    const active = this.playing || Boolean(this.liveStream);
     const levels = {};
     for (const [id, ch] of this.channels.entries()) {
-      if (!this.playing || !ch.analyser || !ch.meterData) {
+      if (!active || !ch.analyser || !ch.meterData) {
         levels[id] = 0;
         continue;
       }
@@ -226,11 +321,16 @@ export class StemMixerEngine {
     this.isMonoGraph = mono;
 
     this.inputGain = ctx.createGain();
+    this.chordAnalyser = ctx.createAnalyser();
+    this.chordAnalyser.fftSize = 4096;
+    this.chordAnalyser.smoothingTimeConstant = 0.65;
+    this.chordFreqData = new Float32Array(this.chordAnalyser.frequencyBinCount);
+    this.inputGain.connect(this.chordAnalyser);
+
     this.midBus = ctx.createGain();
     this.sideBus = ctx.createGain();
 
     if (mono) {
-      // Safe mono fallback so vocals/guitar/other remain audible on mono files
       this.inputGain.connect(this.midBus);
       const monoSide = ctx.createGain();
       monoSide.gain.value = 0.7;
@@ -268,7 +368,6 @@ export class StemMixerEngine {
       ch.analyser.connect(this.audio.stemBus);
     }
 
-    // 1. Bass: 2x cascaded lowpass @ 180 Hz
     const bassLp1 = ctx.createBiquadFilter();
     bassLp1.type = 'lowpass';
     bassLp1.frequency.value = 180;
@@ -279,7 +378,6 @@ export class StemMixerEngine {
     bassLp2.Q.value = 0.7;
     this.inputGain.connect(bassLp1).connect(bassLp2).connect(this.channels.get('bass').gainNode);
 
-    // 2. Drums: kick punch (95 Hz) + crisp snare/hi-hat transient band (3.2k–9.5k)
     const kickBp = ctx.createBiquadFilter();
     kickBp.type = 'bandpass';
     kickBp.frequency.value = 95;
@@ -294,7 +392,6 @@ export class StemMixerEngine {
     this.inputGain.connect(kickBp).connect(drumsGain);
     this.inputGain.connect(hatHp).connect(hatLp).connect(drumsGain);
 
-    // 3. Vocals: Mid channel 280 Hz - 3800 Hz
     const voxHp = ctx.createBiquadFilter();
     voxHp.type = 'highpass';
     voxHp.frequency.value = 280;
@@ -303,7 +400,6 @@ export class StemMixerEngine {
     voxLp.frequency.value = 3800;
     this.midBus.connect(voxHp).connect(voxLp).connect(this.channels.get('vocals').gainNode);
 
-    // 4. Guitar / Violão: Side channel 220 Hz - 4600 Hz
     const gtrHp = ctx.createBiquadFilter();
     gtrHp.type = 'highpass';
     gtrHp.frequency.value = 220;
@@ -312,14 +408,12 @@ export class StemMixerEngine {
     gtrLp.frequency.value = 4600;
     this.sideBus.connect(gtrHp).connect(gtrLp).connect(this.channels.get('guitar').gainNode);
 
-    // 5. Piano / Teclado: Warm midrange bandpass @ 750 Hz
     const keysBp = ctx.createBiquadFilter();
     keysBp.type = 'bandpass';
     keysBp.frequency.value = 750;
     keysBp.Q.value = 0.55;
     this.inputGain.connect(keysBp).connect(this.channels.get('piano').gainNode);
 
-    // 6. Other / Ambiente: Side highpass > 4200 Hz
     const othHp = ctx.createBiquadFilter();
     othHp.type = 'highpass';
     othHp.frequency.value = 4200;
@@ -334,10 +428,13 @@ export class StemMixerEngine {
       ch.analyser = null;
       ch.meterData = null;
     }
+    try { this.chordAnalyser?.disconnect(); } catch {}
     try { this.inputGain?.disconnect(); } catch {}
     try { this.splitter?.disconnect(); } catch {}
     try { this.midBus?.disconnect(); } catch {}
     try { this.sideBus?.disconnect(); } catch {}
+    this.chordAnalyser = null;
+    this.chordFreqData = null;
     this.inputGain = null;
     this.splitter = null;
     this.midBus = null;

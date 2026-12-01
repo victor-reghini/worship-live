@@ -103,6 +103,7 @@ export class ImportTrackUseCase {
         url,
         videoId: meta.videoId || '',
         duration: Number(meta.duration) || 0,
+        lyricsSource: meta.lyricsSource || 'none',
         audioAttached,
       },
       stems: stemsMeta,

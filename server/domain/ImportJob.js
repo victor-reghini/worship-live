@@ -88,6 +88,128 @@ export function extractMusicalHintsFromText(text) {
   return hints;
 }
 
+/**
+ * Cleans YouTube video title and channel author into a clean lyrics search query.
+ * @param {string} rawTitle
+ * @param {string} rawAuthor
+ * @returns {{ artist: string, track: string, query: string }}
+ */
+export function cleanYouTubeTrackQuery(rawTitle, rawAuthor = '') {
+  let cleaned = String(rawTitle || '')
+    .replace(/\([^)]*(?:ao vivo|live|official|clipe|video|audio|lyric|letra|visualizer|hd|4k|session|acústico|acustico)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*(?:ao vivo|live|official|clipe|video|audio|lyric|letra|visualizer|hd|4k|session)[^\]]*\]/gi, ' ')
+    .replace(/\b(?:feat\.?|ft\.?|part\.?)\s+[^-|–]+/gi, ' ')
+    .replace(/\|.*$/, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const cleanAuthor = String(rawAuthor || '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/\b(VEVO|Oficial|Official|Music)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let artist = cleanAuthor;
+  let track = cleaned;
+
+  const dashParts = cleaned.split(/\s+[-–—]\s+/);
+  if (dashParts.length >= 2 && dashParts[0].trim() && dashParts[1].trim()) {
+    artist = dashParts[0].trim();
+    track = dashParts.slice(1).join(' ').trim();
+  }
+
+  const query = [artist, track].filter(Boolean).join(' ').trim();
+  return { artist, track, query };
+}
+
+/**
+ * Parses synchronized LRC lyrics (`[mm:ss.xx] line`) into timed lyric entries.
+ * @param {string} lrcText
+ * @param {number} fallbackDuration
+ * @returns {Array<{ time: number, endTime: number, text: string }>}
+ */
+export function parseLrcLyrics(lrcText, fallbackDuration = 240) {
+  if (!lrcText || typeof lrcText !== 'string') return [];
+  const entries = [];
+  const lineRe = /^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/;
+
+  for (const rawLine of lrcText.replace(/\r\n/g, '\n').split('\n')) {
+    const m = rawLine.trim().match(lineRe);
+    if (!m) continue;
+    const mins = Number(m[1]);
+    const secs = Number(m[2]);
+    const frac = m[3] ? Number(`0.${m[3]}`) : 0;
+    const text = m[4].trim();
+    if (!text) continue;
+
+    const time = Number((mins * 60 + secs + frac).toFixed(2));
+    entries.push({ time, endTime: time + 4, text });
+  }
+
+  entries.sort((a, b) => a.time - b.time);
+  for (let i = 0; i < entries.length; i++) {
+    entries[i].endTime = i + 1 < entries.length
+      ? Math.max(entries[i].time + 0.5, entries[i + 1].time)
+      : Math.max(entries[i].time + 4, Number(fallbackDuration) || entries[i].time + 4);
+  }
+  return entries;
+}
+
+/**
+ * Distributes plain lyrics lines evenly across song duration.
+ * @param {string} plainText
+ * @param {number} duration
+ * @returns {Array<{ time: number, endTime: number, text: string }>}
+ */
+export function distributePlainLyrics(plainText, duration = 240) {
+  if (!plainText || typeof plainText !== 'string') return [];
+  const lines = plainText
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^\[.*\]$/.test(l));
+
+  if (!lines.length) return [];
+  const totalDur = Math.max(lines.length * 3, Number(duration) || lines.length * 4);
+  const step = totalDur / lines.length;
+
+  return lines.map((text, idx) => ({
+    time: Number((idx * step).toFixed(2)),
+    endTime: Number(((idx + 1) * step).toFixed(2)),
+    text,
+  }));
+}
+
+/**
+ * Extracts lyrics block from a YouTube video description when marked by Letra/Lyrics headers.
+ * @param {string} description
+ * @param {number} duration
+ * @returns {Array<{ time: number, endTime: number, text: string }>}
+ */
+export function extractLyricsFromDescription(description, duration = 240) {
+  if (!description || typeof description !== 'string') return [];
+  const norm = description.replace(/\r\n/g, '\n');
+  const marker = norm.match(/(?:^|\n)\s*(?:letra|lyrics)\s*:?\s*\n([\s\S]+)/i);
+  if (!marker) return [];
+
+  const lines = [];
+  for (const raw of marker[1].split('\n')) {
+    const line = raw.trim();
+    if (!line) {
+      if (lines.length >= 6) continue;
+      continue;
+    }
+    if (/^(?:https?:\/\/|#|inscreva|siga|instagram|facebook|spotify|ficha técnica|produção|composição)/i.test(line)) {
+      break;
+    }
+    lines.push(line);
+    if (lines.length >= 120) break;
+  }
+
+  if (lines.length < 4) return [];
+  return distributePlainLyrics(lines.join('\n'), duration);
+}
+
 function decodeHtmlEntities(str) {
   return str
     .replace(/&amp;/g, '&')
@@ -131,7 +253,6 @@ export function parseYouTubeCaptions(rawPayload, format = 'xml') {
     }
   }
 
-  // XML timedtext: <text start="12.34" dur="3.21">...</text>
   const tagRe = /<text\s+[^>]*start="([\d.]+)"(?:[^>]*dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/gi;
   let match;
   while ((match = tagRe.exec(rawPayload)) !== null) {

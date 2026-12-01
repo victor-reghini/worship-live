@@ -106,7 +106,15 @@ export class ChordSheetView {
     this.attachAudioBtn.hidden = Boolean(hasAudioLoaded);
     this.editorBox.hidden = true;
     this.lyricsBox.hidden = true;
-    this.metaEl.textContent = `${song.name} · Tom ${formatSongKeyLabel({ key: sheet.key, scale: sheet.scale })} · ${sheet.meter} · ${sheet.bpm} BPM`;
+
+    const lyricsLabelMap = {
+      'lrclib-synced': ' · Letra sincronizada (LRCLIB)',
+      'lrclib-plain': ' · Letra (LRCLIB)',
+      'youtube-captions': ' · Legenda (YouTube)',
+      description: ' · Letra (Descrição)',
+    };
+    const lyricsBadge = lyricsLabelMap[song.source?.lyricsSource] || '';
+    this.metaEl.textContent = `${song.name} · Tom ${formatSongKeyLabel({ key: sheet.key, scale: sheet.scale })} · ${sheet.meter} · ${sheet.bpm} BPM${lyricsBadge}`;
 
     this.linesEl.replaceChildren();
     this.lineElements = [];
@@ -203,6 +211,11 @@ export class ChordSheetView {
       }
       this.lastActiveIdx = activeLineIdx;
     }
+  }
+
+  showLiveDetectedChord(chord, notes) {
+    if (this.panel.hidden) return;
+    this._showChordNotes(chord, notes);
   }
 
   _showChordNotes(chord, notes) {

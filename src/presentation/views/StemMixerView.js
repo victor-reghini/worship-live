@@ -13,13 +13,19 @@ export class StemMixerView {
     onToggleMute,
     onToggleSolo,
     onResetMix,
+    onLoadLocalAudio,
+    onStartLiveCapture,
+    onStopLiveCapture,
   }) {
     this.panel = byId('stemMixerPanel');
     this.engineInfoEl = byId('stemEngineInfo');
+    this.noAudioBox = byId('stemNoAudioBox');
+    this.transportBar = byId('stemTransportBar');
     this.syncCheckbox = byId('syncStemsWithPlay');
     this.resetBtn = byId('resetStemMix');
     this.playPauseBtn = byId('stemPlayPause');
     this.stopBtn = byId('stemStop');
+    this.stopLiveBtn = byId('stemStopLive');
     this.loopBtn = byId('stemLoop');
     this.seekInput = byId('stemSeek');
     this.timeEl = byId('stemTime');
@@ -38,9 +44,13 @@ export class StemMixerView {
 
     this.playPauseBtn.addEventListener('click', onPlayPause);
     this.stopBtn.addEventListener('click', onStop);
+    this.stopLiveBtn.addEventListener('click', onStopLiveCapture);
     this.loopBtn.addEventListener('click', onToggleLoop);
     this.resetBtn.addEventListener('click', onResetMix);
     this.masterVolInput.addEventListener('input', () => onMasterVolChange(Number(this.masterVolInput.value)));
+
+    byId('stemLoadLocalAudio')?.addEventListener('click', onLoadLocalAudio);
+    byId('stemLiveTabCapture')?.addEventListener('click', onStartLiveCapture);
 
     this.seekInput.addEventListener('pointerdown', () => {
       this.seeking = true;
@@ -115,11 +125,30 @@ export class StemMixerView {
     }
   }
 
-  render({ visible, playing, loop, duration, currentTime, channels }) {
+  render({ visible, hasAudio, liveCapture, playing, loop, duration, currentTime, channels }) {
     this.panel.hidden = !visible;
     if (!visible) return;
 
-    this.engineInfoEl.textContent = 'Zero IA • 1 único buffer roteado em 6 faixas DSP ao vivo (0% minimizar a 150% acentuar)';
+    const showPrompt = !hasAudio && !liveCapture;
+    this.noAudioBox.hidden = !showPrompt;
+    this.transportBar.hidden = showPrompt;
+    this.gridEl.hidden = showPrompt;
+
+    if (liveCapture) {
+      this.engineInfoEl.textContent = 'Captura ao vivo ativa • separando 6 instrumentos da aba em tempo real (0% a 150%)';
+    } else if (hasAudio) {
+      this.engineInfoEl.textContent = 'Zero IA • 1 único buffer roteado em 6 faixas DSP ao vivo (0% minimizar a 150% acentuar)';
+    } else {
+      this.engineInfoEl.textContent = 'Anexe o áudio da música ou capture a aba do YouTube ao vivo para separar os instrumentos';
+    }
+
+    this.playPauseBtn.hidden = liveCapture;
+    this.stopBtn.hidden = liveCapture;
+    this.loopBtn.hidden = liveCapture;
+    this.seekInput.hidden = liveCapture;
+    this.timeEl.hidden = liveCapture;
+    this.stopLiveBtn.hidden = !liveCapture;
+
     this.playPauseBtn.textContent = playing ? '⏸ Pausar faixas' : '▶ Tocar faixas';
     this.playPauseBtn.classList.toggle('active', playing);
     this.loopBtn.classList.toggle('active', loop);
@@ -146,12 +175,14 @@ export class StemMixerView {
     }
   }
 
-  updateLiveProgress({ currentTime, duration, levels }) {
+  updateLiveProgress({ currentTime, duration, levels, liveCapture = false }) {
     if (this.panel.hidden) return;
-    if (!this.seeking) {
-      this.seekInput.value = String(currentTime);
+    if (!liveCapture) {
+      if (!this.seeking) {
+        this.seekInput.value = String(currentTime);
+      }
+      this.timeEl.textContent = `${formatTimestamp(currentTime)} / ${formatTimestamp(duration)}`;
     }
-    this.timeEl.textContent = `${formatTimestamp(currentTime)} / ${formatTimestamp(duration)}`;
 
     for (const [id, ui] of this.strips.entries()) {
       const lvl = Math.max(0, Math.min(1, levels?.[id] || 0));

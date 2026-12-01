@@ -13,11 +13,41 @@ function createMemoryRepo(initial = null) {
   };
 }
 
-test('PlaylistUseCases loads defaults and handles CRUD + reorder + JSON export/import', () => {
+test('PlaylistUseCases starts empty when storage is empty and loads examples on demand without duplicates', () => {
   const repo = createMemoryRepo();
   const uc = new PlaylistUseCases({ songRepository: repo });
 
   let songs = uc.loadSongs();
+  assert.equal(songs.length, 0);
+
+  // Add a custom song before loading examples
+  const customRes = uc.saveSong(songs, -1, {
+    name: 'Minha Música',
+    key: 'G',
+    scale: 'major',
+    bpm: '74',
+    meter: '4/4',
+  });
+  songs = customRes.songs;
+  assert.equal(songs.length, 1);
+
+  // Load examples
+  const ex1 = uc.loadExampleSongs(songs);
+  assert.equal(ex1.addedCount, 6);
+  assert.equal(ex1.firstAddedIndex, 1);
+  assert.equal(ex1.songs.length, 7);
+
+  // Calling again does not duplicate existing songs
+  const ex2 = uc.loadExampleSongs(ex1.songs);
+  assert.equal(ex2.addedCount, 0);
+  assert.equal(ex2.songs.length, 7);
+});
+
+test('PlaylistUseCases handles CRUD + reorder + JSON export/import', () => {
+  const repo = createMemoryRepo();
+  const uc = new PlaylistUseCases({ songRepository: repo });
+
+  let songs = uc.loadExampleSongs([]).songs;
   assert.equal(songs.length, 6);
 
   const addRes = uc.saveSong(songs, -1, {
